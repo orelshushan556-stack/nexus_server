@@ -1,6 +1,6 @@
 ﻿# Nexus Server 🚀
 
-A lightweight, high-performance HTTP/1.1 web server built from scratch in **C++20** with zero external dependencies. The architecture leverages POSIX Sockets for networking, a fully integrated multi-threaded `WorkerThreadPool` for concurrent execution, and a hardened static file serving engine.
+A lightweight HTTP/1.1 web server built from scratch in **C++20** with zero external dependencies, as a hands-on systems programming project. It later became the HTTP layer of my [C++ vector database engine](https://github.com/orelshushan556-stack/Vector_Database_Engine). The architecture leverages POSIX Sockets for networking, a fully integrated multi-threaded `WorkerThreadPool` for concurrent execution, and a hardened static file serving engine.
 
 > 📄 **Technical Architecture & Benchmarking Whitepaper:**  
 > For an exhaustive, deep-dive breakdown of socket lifecycles, RAII concurrency models, and load-test benchmarks, read the complete whitepaper:  
@@ -15,13 +15,13 @@ Here is a live demonstration of the frontend (MNIST application) running smoothl
 
 ---
 
-## Project Status: Production Ready ✅
+## Features
 * **Core Network Engine**: `HttpServer` utilizing POSIX Sockets, `SO_REUSEADDR` optimization, and cross-platform socket handling (`_WIN32`/POSIX).
 * **Concurrency Engine**: Multi-threaded `WorkerThreadPool` protecting the task queue via `std::mutex`, `std::condition_variable`, and RAII locking with safe graceful shutdown.
-* **Protocol & Parsing**: Robust HTTP/1.1 request parsing (`HttpRequestParser`) and clean response serialization (`HttpResponse`).
+* **Protocol & Parsing**: A minimal HTTP/1.1 request parser for the request line and headers (`HttpRequestParser`) and response serialization (`HttpResponse`). One request per connection; the connection is closed after the response.
 * **Routing & Static Delivery**: Declarative `Router` with automatic root-to-index mapping (`/` -> `/index.html`) and `StaticFileHandler` featuring absolute path isolation, strict MIME-type mapping, and optimized binary file reading (`std::ios::ate`).
 * **Security**: Hardened **Path Traversal mitigation** using `std::filesystem::relative` to completely prevent directory traversal attacks (blocking `..` and absolute paths).
-* **Load Testing & Performance**: Rigorously benchmarked and verified using **Grafana k6** under high concurrency stress.
+* **Load Testing**: Load-tested with **Grafana k6** (see [Performance Benchmarks](#performance-benchmarks-k6-load-testing)).
 
 ---
 
@@ -33,8 +33,9 @@ Here is a live demonstration of the frontend (MNIST application) running smoothl
 * **Socket Separation**: Strict separation between the dedicated listening descriptor (`server_fd_`) and dynamic client connection descriptors (`client_fd`) to ensure thread-safe I/O isolation.
 
 ### 2. HTTP/1.1 Protocol Under the Hood
-* **RFC 9112 Compliance**: Precise delimiter tracking with CRLF (`\r\n`) and double CRLF (`\r\n\r\n`) to separate headers from payload bodies.
-* **Stream Deserialization**: Memory-safe parsing converting raw byte streams into structured C++ domain objects without buffer over-reads.
+* **Message Framing**: Follows the basic HTTP/1.1 message layout from RFC 9112: a request line, then header lines ending in CRLF (`\r\n`), then the body.
+* **Stream Deserialization**: Reads up to 4 KB from the socket into a fixed, null-terminated buffer and parses it with `std::istringstream` into a structured request object.
+* **Not yet supported**: keep-alive connections, chunked transfer encoding, and requests larger than one 4 KB read.
 * **Content Management**: Strict MIME type classification with fallback to `application/octet-stream` and explicit `Content-Length` accounting.
 
 ### 3. Concurrency & Multithreading
@@ -51,16 +52,18 @@ Here is a live demonstration of the frontend (MNIST application) running smoothl
 
 ## Performance Benchmarks (k6 Load Testing)
 
-Tested under local stress conditions with up to 100 concurrent Virtual Users (VUs) over a 2-minute sustained load:
+Run locally with [`load-test.js`](./load-test.js): k6 ramps from 0 to 50 virtual users (30 s), from 50 to 100 (1 min) and back to 0 (30 s). Each virtual user requests `/` and then waits 0.1 s before the next request.
 
-| Metric | Result | Engineering Significance |
-| :--- | :--- | :--- |
-| **Total Requests Handled** | **62,737+** | Sustained traffic volume over 2 minutes without degradation |
-| **Success Rate** | **100.00%** | **0 dropped connections**, 0 I/O failures, 0 server errors |
-| **Throughput** | **~522.4 RPS** | Stable processing rate exceeding 520 requests/sec |
-| **Average Latency** | **6.86 ms** | Fast response times including disk reads and network delivery |
-| **Median Latency** | **5.29 ms** | Half of all requests answered in ~5 ms |
-| **p(95) Latency** | **17.24 ms** | Consistent performance even at upper load bounds |
+| Metric | Result |
+| :--- | :--- |
+| **Total Requests** | **62,737** |
+| **Success Rate** | **100%** (every request returned 200) |
+| **Throughput** | **~522 requests/sec** |
+| **Average Latency** | **6.86 ms** |
+| **Median Latency** | **5.29 ms** |
+| **p(95) Latency** | **17.24 ms** |
+
+The throughput is set by the test script rather than by the server: with the 0.1 s wait, the virtual users can send only about this many requests per second, and the server answered all of them. A run without the wait would measure the server's maximum throughput.
 
 ---
 
